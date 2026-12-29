@@ -24,13 +24,13 @@ export const Config: Schema = Schema.intersect([
   Schema.object({
     conver: Schema.object({
       dynasty: Schema.union(DYNASTIES)
-        .default("秦朝")
+        .default(DYNASTIES[0])
         .description(
           "朝代（仅明朝、清朝在银两结算下会计算对应的官职）",
         ),
-      metal: Schema.union(METALS).default("金").description("金属"),
+      metal: Schema.union(METALS).default(METALS[0]).description("金属"),
       currency: Schema.union(CURRENCIES)
-        .default("人民币")
+        .default(CURRENCIES[0])
         .description("货币"),
     }).description("转化配置"),
   }),
