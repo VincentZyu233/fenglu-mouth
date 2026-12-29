@@ -24,7 +24,7 @@ export const Config: Schema = Schema.intersect([
   Schema.object({
     conver: Schema.object({
       dynasty: Schema.union(DYNASTIES)
-        .default(DYNASTIES[0])
+        .default(DYNASTIES[3])
         .description(
           "朝代（仅明朝、清朝在银两结算下会计算对应的官职）",
         ),
