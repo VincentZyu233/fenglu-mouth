@@ -22,7 +22,8 @@ export const usage = `
 </details>
 
 <h2>食用方法</h2>
-<p> 在群内发送命令 <b style="color: #08b402ff;">elu</b> 或 <b style="color: #08b402ff;">查询俸禄</b> , 然后根据提示输入工资即可查询俸禄</p>
+<p> 发送 <b style="color: #08b402ff;">elu</b> 或 <b style="color: #08b402ff;">查询俸禄</b> 可带工资参数直接查询，如 <b>elu 5000</b>；不带参数时按提示输入工资</p>
+<p> 支持选项 <b>-d/--dynasty</b> 临时指定朝代、<b>-c/--currency</b> 临时指定货币，例如 <b>elu -d 清朝 -c 人民币 5000</b></p>
 <hr>
 <p> 行情源可在配置中选择：<b>招商银行公开行情接口</b>（默认，无需 API Key）或 <b>goldapi.io</b>（需配置 API Key）</p>
 <p> 招行源：金价取 <b>Au99.99</b>（元/克），银价取 <b>Ag(T+D)</b>（元/千克，已换算为元/克）</p>
@@ -130,6 +131,8 @@ const currencyCmbName: Record<string, string> = {
   英镑: "英镑",
   日元: "日元",
 };
+
+const SUPPORTED_CURRENCIES = ["人民币", ...Object.keys(currencyCmbName)];
 
 function QINGofficial(emolument: number) {
   if (emolument < 5.25) {
@@ -264,32 +267,52 @@ async function fetchCurrencyToCny(ctx: Context, currency: string) {
 }
 
 export function apply(ctx: Context, config) {
-  const dynasty = transformDynasty.find(
-    (item) => item.key == config.conver.dynasty,
-  );
-  if (!dynasty) return;
-
   ctx
-    .command("elu", "转换俸禄")
-    .action(async ({ session }) => {
+    .command("elu [salary:number]", "转换俸禄")
+    .option(
+      "dynasty",
+      "-d <dynasty:string> 临时指定朝代（秦朝/东汉/唐朝/清朝）",
+    )
+    .option(
+      "currency",
+      "-c <currency:string> 临时指定货币（人民币/美元/欧元/英镑/日元）",
+    )
+    .action(async ({ session, options }, salary) => {
       try {
-        await session.send("请输入您的工资（/月）：");
+        const dynastyKey = options.dynasty || config.conver.dynasty;
+        const dynasty = transformDynasty.find(
+          (item) => item.key == dynastyKey,
+        );
+        if (!dynasty) {
+          return `未知朝代：${dynastyKey}，可选：${transformDynasty.map((item) => item.key).join("、")}`;
+        }
 
-        const input = await session.prompt();
-        if (!input) return "输入超时。";
+        const currency = options.currency || config.conver.currency;
+        if (!SUPPORTED_CURRENCIES.includes(currency)) {
+          return `未知货币：${currency}，可选：${SUPPORTED_CURRENCIES.join("、")}`;
+        }
 
-        const salary = Number(input);
-        if (!Number.isFinite(salary) || salary <= 0) {
+        let salaryNum = salary;
+        if (salaryNum == null) {
+          await session.send("请输入您的工资（/月）：");
+          const input = await session.prompt();
+          if (!input) return "输入超时。";
+          salaryNum = Number(input);
+        }
+        if (!Number.isFinite(salaryNum) || salaryNum <= 0) {
           return "请输入一个有效的数字。";
         }
 
         const [pricePerGram, currencyToCny] = await Promise.all([
           fetchMetalPricePerGram(ctx, config),
-          fetchCurrencyToCny(ctx, config.conver.currency),
+          fetchCurrencyToCny(ctx, currency),
         ]);
 
         const pricePerTael = dynasty.transform * pricePerGram;
-        const emolument = ((salary * currencyToCny) / pricePerTael).toFixed(2);
+        const emolument = (
+          (salaryNum * currencyToCny) /
+          pricePerTael
+        ).toFixed(2);
 
         if (config.conver.metal == "银" && dynasty.key == "清朝") {
           const official = QINGofficial(Number(emolument));
