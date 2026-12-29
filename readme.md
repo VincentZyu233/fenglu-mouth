@@ -14,10 +14,12 @@
 # 食用方法
 
 - 在群内发送命令 <b style="color: #08b402ff;">elu</b> 或 <b style="color: #08b402ff;">查询俸禄</b> , 然后根据提示输入工资即可查询俸禄
-- 行情数据来自招商银行公开行情接口，无需配置 API Key
-  - 金价：`https://m.cmbchina.com/api/rate/gold` 中的 `Au99.99`（元/克）
-  - 银价：`https://m.cmbchina.com/api/rate/gold` 中的 `Ag(T+D)`（元/千克）
-  - 汇率：`https://m.cmbchina.com/api/rate/fx-rate`
+- 行情源可在配置页用单选框切换：
+  - 招商银行公开行情接口（默认，无需 API Key）
+    - 金价：`https://m.cmbchina.com/api/rate/gold` 中的 `Au99.99`（元/克）
+    - 银价：`https://m.cmbchina.com/api/rate/gold` 中的 `Ag(T+D)`（元/千克）
+    - 汇率：`https://m.cmbchina.com/api/rate/fx-rate`
+  - goldapi.io（需在配置中填写 API Key，key 获取地址：[www.goldapi.io](https://www.goldapi.io/)）
 - 更换配置获取在不同朝代的俸禄
 
 # 注意事项

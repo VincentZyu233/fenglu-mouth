@@ -24,12 +24,26 @@ export const usage = `
 <h2>食用方法</h2>
 <p> 在群内发送命令 <b style="color: #08b402ff;">elu</b> 或 <b style="color: #08b402ff;">查询俸禄</b> , 然后根据提示输入工资即可查询俸禄</p>
 <hr>
-<p> 行情数据来自 <b>招商银行公开行情接口</b>（无需配置 API Key）</p>
-<p> 金价取 <b>Au99.99</b>（元/克），银价取 <b>Ag(T+D)</b>（元/千克，已换算为元/克）</p>
+<p> 行情源可在配置中选择：<b>招商银行公开行情接口</b>（默认，无需 API Key）或 <b>goldapi.io</b>（需配置 API Key）</p>
+<p> 招行源：金价取 <b>Au99.99</b>（元/克），银价取 <b>Ag(T+D)</b>（元/千克，已换算为元/克）</p>
 <p> 外币工资会按招商银行实时汇率折算为人民币后再计算</p>
 `;
 
 export const Config: Schema = Schema.intersect([
+  Schema.object({
+    api: Schema.object({
+      source: Schema.union([
+        Schema.const("cmb").description("招商银行公开行情接口（无需 API Key）"),
+        Schema.const("goldapi").description("goldapi.io（需配置 API Key）"),
+      ])
+        .role("radio")
+        .default("cmb")
+        .description("贵金属行情源"),
+      list: Schema.array(Schema.string().default("").description("api源key"))
+        .default([])
+        .description("goldapi.io API key 列表"),
+    }).description("贵金属源配置"),
+  }),
   Schema.object({
     conver: Schema.object({
       dynasty: Schema.union(["秦朝", "东汉", "唐朝", "清朝"])
@@ -81,6 +95,10 @@ interface CmbFxResponse {
     data?: CmbFxRate[];
     time?: string;
   };
+}
+
+interface GoldApiResponse {
+  price_gram_24k?: number | string;
 }
 
 const transformDynasty = [
@@ -150,7 +168,7 @@ function QINGofficial(emolument: number) {
   return "您的工资为资深等级";
 }
 
-async function fetchMetalPricePerGram(ctx: Context, metal: string) {
+async function fetchCmbPricePerGram(ctx: Context, metal: string) {
   const response = await ctx.http.get<CmbGoldResponse>(
     CMB_GOLD_RATE_URL,
     CMB_REQUEST_OPTIONS,
@@ -174,6 +192,46 @@ async function fetchMetalPricePerGram(ctx: Context, metal: string) {
 
   // Ag(T+D) 报价单位为元/千克，Au99.99 报价单位为元/克
   return metal == "银" ? price / 1000 : price;
+}
+
+async function fetchGoldApiPricePerGram(
+  ctx: Context,
+  metal: string,
+  apiList: string[],
+) {
+  const symbol = metal == "银" ? "XAG" : "XAU";
+  for (const key of apiList) {
+    if (!key) continue;
+    try {
+      const data = await ctx.http.get<GoldApiResponse>(
+        `https://www.goldapi.io/api/${symbol}/USD`,
+        {
+          headers: {
+            "x-access-token": key,
+            "Content-Type": "application/json",
+          },
+          timeout: 10000,
+        },
+      );
+      const price = Number(data?.price_gram_24k);
+      if (Number.isFinite(price) && price > 0) return price;
+    } catch (err) {
+      ctx.logger("fenglu-mouth").warn(err);
+    }
+  }
+  throw new Error("goldapi.io 获取贵金属行情失败，请检查 API Key 或稍后再试");
+}
+
+async function fetchMetalPricePerGram(ctx: Context, config) {
+  if (config.api.source == "goldapi") {
+    const price = await fetchGoldApiPricePerGram(
+      ctx,
+      config.conver.metal,
+      config.api.list,
+    );
+    return price * (await fetchCurrencyToCny(ctx, "美元"));
+  }
+  return fetchCmbPricePerGram(ctx, config.conver.metal);
 }
 
 async function fetchCurrencyToCny(ctx: Context, currency: string) {
@@ -226,7 +284,7 @@ export function apply(ctx: Context, config) {
         }
 
         const [pricePerGram, currencyToCny] = await Promise.all([
-          fetchMetalPricePerGram(ctx, config.conver.metal),
+          fetchMetalPricePerGram(ctx, config),
           fetchCurrencyToCny(ctx, config.conver.currency),
         ]);
 
