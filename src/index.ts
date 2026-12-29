@@ -1,4 +1,3 @@
-import { transform } from "@satorijs/element/jsx-runtime";
 import { Context, Schema } from "koishi";
 
 export const name = "fenglu-mouth";
@@ -25,18 +24,12 @@ export const usage = `
 <h2>食用方法</h2>
 <p> 在群内发送命令 <b style="color: #08b402ff;">elu</b> 或 <b style="color: #08b402ff;">查询俸禄</b> , 然后根据提示输入工资即可查询俸禄</p>
 <hr>
-<p> 目前仅支持使用 <b>https://www.goldapi.io</b> 提供的 api 源</p>
-<p> 若需要使用其他 api 源，请通过 <b style="color: #bd73fa;">QQ</b> 或者 <b style="color: #bd73fa;">提交issue </b> 添加</p>
+<p> 行情数据来自 <b>招商银行公开行情接口</b>（无需配置 API Key）</p>
+<p> 金价取 <b>Au99.99</b>（元/克），银价取 <b>Ag(T+D)</b>（元/千克，已换算为元/克）</p>
+<p> 外币工资会按招商银行实时汇率折算为人民币后再计算</p>
 `;
 
 export const Config: Schema = Schema.intersect([
-  Schema.object({
-    api: Schema.object({
-      list: Schema.array(Schema.string().default("").description("api源key"))
-        .default([])
-        .description("api key列表"),
-    }).description("贵金属源配置"),
-  }),
   Schema.object({
     conver: Schema.object({
       dynasty: Schema.union(["秦朝", "东汉", "唐朝", "清朝"])
@@ -51,6 +44,44 @@ export const Config: Schema = Schema.intersect([
     }).description("转化配置"),
   }),
 ]);
+
+const CMB_GOLD_RATE_URL = "https://m.cmbchina.com/api/rate/gold";
+const CMB_FX_RATE_URL = "https://m.cmbchina.com/api/rate/fx-rate";
+const CMB_REQUEST_OPTIONS = {
+  headers: {
+    "User-Agent": "Mozilla/5.0",
+  },
+  timeout: 10000,
+};
+
+interface CmbGoldRate {
+  variety: string;
+  curPrice: string;
+}
+
+interface CmbGoldResponse {
+  returnCode: string;
+  errorMsg?: string;
+  body?: {
+    data?: CmbGoldRate[];
+    time?: string;
+  };
+}
+
+interface CmbFxRate {
+  ccyNbr: string;
+  rthBid?: string;
+  rthOfr?: string;
+}
+
+interface CmbFxResponse {
+  returnCode: string;
+  errorMsg?: string;
+  body?: {
+    data?: CmbFxRate[];
+    time?: string;
+  };
+}
 
 const transformDynasty = [
   {
@@ -75,39 +106,12 @@ const transformDynasty = [
   },
 ];
 
-const transformMetal = [
-  {
-    key: "金价",
-    value: "XAU",
-  },
-  {
-    key: "银",
-    value: "XAG",
-  },
-];
-
-const transformCurrency = [
-  {
-    key: "人民币",
-    value: "USD",
-  },
-  {
-    key: "美元",
-    value: "USD",
-  },
-  {
-    key: "欧元",
-    value: "EUR",
-  },
-  {
-    key: "英镑",
-    value: "GBP",
-  },
-  {
-    key: "日元",
-    value: "JPY",
-  },
-];
+const currencyCmbName: Record<string, string> = {
+  美元: "美元",
+  欧元: "欧元",
+  英镑: "英镑",
+  日元: "日元",
+};
 
 function QINGofficial(emolument: number) {
   if (emolument < 5.25) {
@@ -146,49 +150,91 @@ function QINGofficial(emolument: number) {
   return "您的工资为资深等级";
 }
 
+async function fetchMetalPricePerGram(ctx: Context, metal: string) {
+  const response = await ctx.http.get<CmbGoldResponse>(
+    CMB_GOLD_RATE_URL,
+    CMB_REQUEST_OPTIONS,
+  );
+  if (response?.returnCode !== "SUC0000") {
+    throw new Error(
+      `招商银行贵金属行情接口返回异常: ${response?.errorMsg || response?.returnCode}`,
+    );
+  }
+
+  const variety = metal == "银" ? "Ag(T+D)" : "Au99.99";
+  const quote = response.body?.data?.find((item) => item.variety == variety);
+  if (!quote) {
+    throw new Error(`未获取到 ${variety} 行情`);
+  }
+
+  const price = Number(quote.curPrice);
+  if (!Number.isFinite(price) || price <= 0) {
+    throw new Error(`${variety} 当前无可用的实时报价`);
+  }
+
+  // Ag(T+D) 报价单位为元/千克，Au99.99 报价单位为元/克
+  return metal == "银" ? price / 1000 : price;
+}
+
+async function fetchCurrencyToCny(ctx: Context, currency: string) {
+  if (currency == "人民币") return 1;
+
+  const ccyNbr = currencyCmbName[currency];
+  if (!ccyNbr) {
+    throw new Error(`不支持的货币类型: ${currency}`);
+  }
+
+  const response = await ctx.http.get<CmbFxResponse>(
+    CMB_FX_RATE_URL,
+    CMB_REQUEST_OPTIONS,
+  );
+  if (response?.returnCode !== "SUC0000") {
+    throw new Error(
+      `招商银行汇率接口返回异常: ${response?.errorMsg || response?.returnCode}`,
+    );
+  }
+
+  const rate = response.body?.data?.find((item) => item.ccyNbr == ccyNbr);
+  const bid = Number(rate?.rthBid);
+  const offer = Number(rate?.rthOfr);
+  if (!Number.isFinite(bid) || !Number.isFinite(offer) || bid <= 0 || offer <= 0) {
+    throw new Error(`未获取到 ${ccyNbr} 汇率`);
+  }
+
+  // 汇率接口报价单位为“每 100 外币兑人民币”，取现汇买入价与卖出价中间价
+  return (bid + offer) / 2 / 100;
+}
+
 export function apply(ctx: Context, config) {
-  // write your plugin here
-  const APIList = config.api.list;
   const dynasty = transformDynasty.find(
     (item) => item.key == config.conver.dynasty,
   );
-  const metal =
-    transformMetal.find((item) => item.key == config.conver.metal)?.value ||
-    "XAU";
-  const currency =
-    transformCurrency.find((item) => item.key == config.conver.currency)
-      ?.value || "USD";
+  if (!dynasty) return;
 
   ctx
     .command("elu", "转换俸禄")
     .action(async ({ session }) => {
       try {
-        const userId = session.userId; // 用户 ID（字符串）
-        const user = session.user;
-
         await session.send("请输入您的工资（/月）：");
 
-        let salary = await session.prompt();
-        if (!salary) return "输入超时。";
+        const input = await session.prompt();
+        if (!input) return "输入超时。";
 
-        if (isNaN(Number(salary))) return "请输入一个数字。";
-        let salaryNum = Number(salary);
-
-        if (config.conver.currency == "人民币") {
-          salaryNum = Number((salaryNum / 7).toFixed(2));
+        const salary = Number(input);
+        if (!Number.isFinite(salary) || salary <= 0) {
+          return "请输入一个有效的数字。";
         }
 
-        const emolument = await sendEmolument(
-          ctx,
-          APIList,
-          salaryNum,
-          dynasty,
-          metal,
-          currency,
-        );
+        const [pricePerGram, currencyToCny] = await Promise.all([
+          fetchMetalPricePerGram(ctx, config.conver.metal),
+          fetchCurrencyToCny(ctx, config.conver.currency),
+        ]);
 
-        const official = QINGofficial(Number(emolument));
-        if (metal == "XAG" && dynasty.value == "MING") {
+        const pricePerTael = dynasty.transform * pricePerGram;
+        const emolument = ((salary * currencyToCny) / pricePerTael).toFixed(2);
+
+        if (config.conver.metal == "银" && dynasty.key == "清朝") {
+          const official = QINGofficial(Number(emolument));
           await session.send(
             `您在 ${dynasty.key}的 每月俸禄为:  ${emolument} 两 ${config.conver.metal}子\n官至${official}`,
           );
@@ -198,44 +244,9 @@ export function apply(ctx: Context, config) {
           );
         }
       } catch (err) {
-        console.error("请求失败:", err);
+        ctx.logger("fenglu-mouth").warn(err);
+        return "获取贵金属行情失败，请稍后再试。";
       }
     })
     .alias("查询俸禄");
-}
-
-async function sendEmolument(
-  ctx: Context,
-  APIList?: string[],
-  salaryNum?: number,
-  dynasty?: any,
-  metal?: string,
-  currency?: string,
-) {
-  for (const api of APIList) {
-    try {
-      var url = "https://www.goldapi.io/api/" + metal + "/" + currency;
-
-      const res = await ctx.http("get", url, {
-        headers: {
-          "x-access-token": api,
-          "Content-Type": "application/json",
-        },
-      });
-      const data = res.data;
-
-      const { price_gram_24k } = data;
-
-      let price = price_gram_24k.toFixed(2);
-
-      price = (dynasty.transform * price).toFixed(2);
-
-      const emolument = (salaryNum / price).toFixed(2);
-
-      return emolument;
-    } catch (err) {
-      console.error("请求失败:", err);
-    }
-  }
-  return "❌ 获取贵金属资讯失败，请稍后再试。";
 }

@@ -14,12 +14,14 @@
 # 食用方法
 
 - 在群内发送命令 <b style="color: #08b402ff;">elu</b> 或 <b style="color: #08b402ff;">查询俸禄</b> , 然后根据提示输入工资即可查询俸禄
-- 在配置页面需要自行配置 `key`
-  - `暂时仅支持的` key 获取地址: [www.goldapi.io](https://www.goldapi.io/)
+- 行情数据来自招商银行公开行情接口，无需配置 API Key
+  - 金价：`https://m.cmbchina.com/api/rate/gold` 中的 `Au99.99`（元/克）
+  - 银价：`https://m.cmbchina.com/api/rate/gold` 中的 `Ag(T+D)`（元/千克）
+  - 汇率：`https://m.cmbchina.com/api/rate/fx-rate`
 - 更换配置获取在不同朝代的俸禄
 
 # 注意事项
 
 - 目前仅测试了 QQ onebot 机器人可用
-- 请自行添加贵金属价格获取API
-- 目前暂时只支持 `www.goldapi.io` 的 key
+- 外币工资会按招商银行实时汇率折算为人民币后再计算
+- 招商银行接口为公开接口，若后续接口地址或字段调整，插件需要同步更新
