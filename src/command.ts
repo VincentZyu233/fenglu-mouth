@@ -4,6 +4,7 @@ import { CURRENCIES, DYNASTIES } from "./config";
 import {
   calcEmolument,
   findDynasty,
+  MINGofficial,
   QINGofficial,
 } from "./emolument";
 
@@ -54,16 +55,19 @@ export function registerCommand(ctx: Context, config) {
           pricePerGram,
         );
 
-        if (config.conver.metal == "银" && dynasty.key == "清朝") {
-          const official = QINGofficial(Number(emolument));
-          await session.send(
-            `您在 ${dynasty.key}的 每月俸禄为:  ${emolument} 两 ${config.conver.metal}子\n官至${official}`,
-          );
-        } else {
-          await session.send(
-            `您在 ${dynasty.key}的 每月俸禄为:  ${emolument} 两 ${config.conver.metal}子`,
-          );
+        let official: string | undefined;
+        if (config.conver.metal == "银") {
+          if (dynasty.key == "清朝") {
+            official = QINGofficial(Number(emolument));
+          } else if (dynasty.key == "明朝") {
+            official = MINGofficial(Number(emolument));
+          }
         }
+
+        const message = `您在 ${dynasty.key}的 每月俸禄为:  ${emolument} 两 ${config.conver.metal}子`;
+        await session.send(
+          official ? `${message}\n官至${official}` : message,
+        );
       } catch (err) {
         ctx.logger("fenglu-mouth").warn(err);
         return "获取贵金属行情失败，请稍后再试。";

@@ -1,6 +1,6 @@
 import { Schema } from "koishi";
 
-export const DYNASTIES = ["秦朝", "东汉", "唐朝", "清朝"];
+export const DYNASTIES = ["秦朝", "东汉", "唐朝", "明朝", "清朝"];
 
 export const METALS = ["金", "银"];
 
@@ -26,7 +26,7 @@ export const Config: Schema = Schema.intersect([
       dynasty: Schema.union(DYNASTIES)
         .default("秦朝")
         .description(
-          "朝代(仅明清使用银两结算俸禄，故只有选择清朝时才会计算对应的官职)",
+          "朝代（仅明朝、清朝在银两结算下会计算对应的官职）",
         ),
       metal: Schema.union(METALS).default("金").description("金属"),
       currency: Schema.union(CURRENCIES)
