@@ -9,7 +9,7 @@ export const usage = `
 
 <details>
 <summary>灵感来源于该梗图 </summary>
-<img src="https://github.com/snowwolfair/fenglu-mouth/raw/master/src/asset/chart.jpg" alt="chart" />
+<img src="https://github.com/snowwolfair/fenglu-mouth/raw/master/images/chat.jpg" alt="chart" />
 </details>
 
 <h2>食用方法</h2>
